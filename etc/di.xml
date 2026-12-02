@@ -12,4 +12,30 @@
                 type="Hryvinskyi\RateLimit\Model\CacheRateLimiter"/>
     <preference for="Hryvinskyi\RateLimit\Api\ClientAddressKeyInterface"
                 type="Hryvinskyi\RateLimit\Model\ClientAddressKey"/>
+    <preference for="Hryvinskyi\RateLimit\Api\Data\RateLimitRuleInterface"
+                type="Hryvinskyi\RateLimit\Model\Data\RateLimitRule"/>
+    <preference for="Hryvinskyi\RateLimit\Api\Data\RateLimitDecisionInterface"
+                type="Hryvinskyi\RateLimit\Model\Data\RateLimitDecision"/>
+    <preference for="Hryvinskyi\RateLimit\Api\RateLimitRuleFactoryInterface"
+                type="Hryvinskyi\RateLimit\Model\Data\RateLimitRuleFactoryAdapter"/>
+    <preference for="Hryvinskyi\RateLimit\Api\RateLimitDecisionFactoryInterface"
+                type="Hryvinskyi\RateLimit\Model\Data\RateLimitDecisionFactoryAdapter"/>
+    <preference for="Hryvinskyi\RateLimit\Api\WindowCounterStoreInterface"
+                type="Hryvinskyi\RateLimit\Model\CacheCounterStore"/>
+    <preference for="Hryvinskyi\RateLimit\Api\RuleRateLimiterInterface"
+                type="Hryvinskyi\RateLimit\Model\RuleRateLimiter"/>
+    <type name="Hryvinskyi\RateLimit\Model\RuleRateLimiter">
+        <arguments>
+            <!--
+            The policies by code. Another module adds a policy by adding an item under its code to this argument in
+            its global etc/di.xml. An area di.xml (etc/frontend/di.xml, etc/webapi_rest/di.xml, ...) that names this
+            argument replaces the whole list in that area instead of adding to it: fixed_window would be gone there,
+            and every take() and hit() of RateLimiterInterface, which count with it, would be refused.
+            -->
+            <argument name="policies" xsi:type="array">
+                <item name="fixed_window" xsi:type="object">Hryvinskyi\RateLimit\Model\Policy\FixedWindowPolicy</item>
+                <item name="sliding_window" xsi:type="object">Hryvinskyi\RateLimit\Model\Policy\SlidingWindowPolicy</item>
+            </argument>
+        </arguments>
+    </type>
 </config>

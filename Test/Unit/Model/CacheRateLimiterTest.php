@@ -9,11 +9,17 @@ declare(strict_types=1);
 
 namespace Hryvinskyi\RateLimit\Test\Unit\Model;
 
+use Hryvinskyi\RateLimit\Model\CacheCounterStore;
 use Hryvinskyi\RateLimit\Model\CacheRateLimiter;
+use Hryvinskyi\RateLimit\Model\Policy\FixedWindowPolicy;
+use Hryvinskyi\RateLimit\Model\Policy\SlidingWindowPolicy;
+use Hryvinskyi\RateLimit\Model\RuleRateLimiter;
 use Hryvinskyi\RateLimit\Test\Unit\Fake\CacheFake;
 use Hryvinskyi\RateLimit\Test\Unit\Fake\ClockFake;
+use Hryvinskyi\RateLimit\Test\Unit\Fake\DecisionFactoryFake;
 use Hryvinskyi\RateLimit\Test\Unit\Fake\EncryptorFake;
 use Hryvinskyi\RateLimit\Test\Unit\Fake\LoggerFake;
+use Hryvinskyi\RateLimit\Test\Unit\Fake\RuleFactoryFake;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
@@ -56,7 +62,17 @@ class CacheRateLimiterTest extends TestCase
         $this->cache = new CacheFake();
         $this->clock = new ClockFake(self::MINUTE + 10);
         $this->logger = new LoggerFake();
-        $this->limiter = new CacheRateLimiter($this->cache, new EncryptorFake(), $this->clock, $this->logger);
+        $counters = new CacheCounterStore($this->cache, new EncryptorFake());
+        $ruleLimiter = new RuleRateLimiter(
+            [
+                'fixed_window' => new FixedWindowPolicy($counters, new DecisionFactoryFake()),
+                'sliding_window' => new SlidingWindowPolicy($counters, new DecisionFactoryFake()),
+            ],
+            $this->clock,
+            new DecisionFactoryFake(),
+            $this->logger
+        );
+        $this->limiter = new CacheRateLimiter($ruleLimiter, new RuleFactoryFake());
     }
 
     public function testARequestForMoreThanIsLeftIsGrantedTheRestAndUsesItUp(): void
@@ -74,9 +90,23 @@ class CacheRateLimiterTest extends TestCase
         self::assertSame(0, $this->cache->loads + $this->cache->saves);
     }
 
+    public function testARequestForNothingIsGrantedNothingWithoutReadingTheCache(): void
+    {
+        $this->limiter->take('guest_form', self::SUBJECT, 2, 4, 60);
+        $loads = $this->cache->loads;
+        $saves = $this->cache->saves;
+
+        self::assertSame(0, $this->limiter->take('guest_form', self::SUBJECT, 0, 4, 60));
+
+        self::assertSame([$loads, $saves], [$this->cache->loads, $this->cache->saves], 'The cache was not asked.');
+    }
+
     public function testACacheThatFailsGrantsEverythingAndLogsOnceNamingOnlyTheBucket(): void
     {
-        $this->cache->failure = new \RuntimeException('The cache backend is gone.');
+        $this->cache->failure = new \RuntimeException(
+            "Invalid id or tag 'HRYVINSKYI_RATE_LIMIT_GUEST_FORM_60_" . intdiv(self::MINUTE, 60) . '_'
+            . strtoupper((new EncryptorFake())->hash(self::SUBJECT)) . "' : must use only [a-zA-Z0-9_]"
+        );
 
         self::assertSame(5, $this->limiter->take('guest_form', self::SUBJECT, 5, 4, 60));
         self::assertSame(5, $this->limiter->take('guest_form', self::SUBJECT, 5, 4, 60));
@@ -92,6 +122,7 @@ class CacheRateLimiterTest extends TestCase
             strtoupper($logged),
             'Not even the hash of the subject is logged.'
         );
+        self::assertSame(\RuntimeException::class, $record['context']['failure'] ?? null, 'The kind of failure is.');
     }
 
     public function testEachBucketThatFailsIsLoggedOnceNamingItself(): void
@@ -140,6 +171,25 @@ class CacheRateLimiterTest extends TestCase
 
         self::assertSame([15], array_column($this->cache->entries, 'lifetime'));
         self::assertSame([['HRYVINSKYI_RATE_LIMIT']], array_column($this->cache->entries, 'tags'));
+    }
+
+    public function testALimitAboveTheLargestARuleHoldsIsNoLimitAndCountsNothing(): void
+    {
+        self::assertSame(3, $this->limiter->take('guest_form', self::SUBJECT, 3, PHP_INT_MAX, 60));
+
+        self::assertSame(0, $this->cache->loads + $this->cache->saves, 'Nothing was counted.');
+    }
+
+    public function testAWindowAboveTheLongestARuleHoldsIsCountedAsTheLongest(): void
+    {
+        self::assertSame(3, $this->limiter->take('guest_form', self::SUBJECT, 3, 4, PHP_INT_MAX));
+
+        self::assertSame(
+            ['HRYVINSKYI_RATE_LIMIT_GUEST_FORM_2147483647_0_'
+                . strtoupper(hash_hmac('sha256', self::SUBJECT, EncryptorFake::KEY))],
+            array_keys($this->cache->entries)
+        );
+        self::assertSame(['3'], array_column($this->cache->entries, 'data'));
     }
 
     public function testABucketOfThirtyTwoCharactersIsAccepted(): void

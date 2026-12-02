@@ -24,7 +24,9 @@ interface RateLimiterInterface
     /**
      * Grant as many of `$requested` as the subject has left in the current window, and count what was granted
      *
-     * A limit of 0 means no limit: everything asked for is granted and nothing is counted.
+     * A limit of 0 means no limit: everything asked for is granted and nothing is counted. A limit above
+     * 999999999999999999 is no limit too, since no count can reach it. A window above 2147483647 seconds is counted as
+     * a window of 2147483647 seconds.
      *
      * @param string $bucket what is counted: a lower-case letter, then up to 31 lower-case letters, digits or
      *     underscores

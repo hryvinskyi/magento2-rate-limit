@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Hryvinskyi\RateLimit\Test\Integration\Model;
 
 use Hryvinskyi\RateLimit\Api\RateLimiterInterface;
+use Hryvinskyi\RateLimit\Api\RuleRateLimiterInterface;
 use Hryvinskyi\RateLimit\Test\Integration\Fixture\CacheTypesOff;
 use Hryvinskyi\RateLimit\Test\Integration\Fixture\SettableClock;
 use Magento\TestFramework\Helper\Bootstrap;
@@ -41,10 +42,7 @@ class CacheRateLimiterTest extends TestCase
 
     public function testCleaningAndSwitchingOffEveryCacheTypeLeavesALimitInForce(): void
     {
-        $limiter = Bootstrap::getObjectManager()->create(
-            RateLimiterInterface::class,
-            ['clock' => new SettableClock(self::MINUTE + 10)]
-        );
+        $limiter = $this->limiter(new SettableClock(self::MINUTE + 10));
         self::assertInstanceOf(RateLimiterInterface::class, $limiter);
         $cacheTypesOff = Bootstrap::getObjectManager()->create(CacheTypesOff::class);
         self::assertInstanceOf(CacheTypesOff::class, $cacheTypesOff);
@@ -68,7 +66,7 @@ class CacheRateLimiterTest extends TestCase
     public function testASubjectOverItsLimitIsRefusedUntilTheWindowRollsOver(): void
     {
         $clock = new SettableClock(self::MINUTE + 10);
-        $limiter = Bootstrap::getObjectManager()->create(RateLimiterInterface::class, ['clock' => $clock]);
+        $limiter = $this->limiter($clock);
         self::assertInstanceOf(RateLimiterInterface::class, $limiter);
         $subject = 's-' . bin2hex(random_bytes(8));
         $another = 'another-' . bin2hex(random_bytes(8));
@@ -83,5 +81,18 @@ class CacheRateLimiterTest extends TestCase
 
         $clock->now = self::MINUTE + 60;
         self::assertTrue($limiter->hit('b', $subject, 3, 60), 'The next window starts clean.');
+    }
+
+    /**
+     * The limiter the container builds, over a rule limiter the container builds with the test's clock
+     *
+     * @param SettableClock $clock
+     * @return mixed
+     */
+    private function limiter(SettableClock $clock): mixed
+    {
+        $ruleLimiter = Bootstrap::getObjectManager()->create(RuleRateLimiterInterface::class, ['clock' => $clock]);
+
+        return Bootstrap::getObjectManager()->create(RateLimiterInterface::class, ['limiter' => $ruleLimiter]);
     }
 }

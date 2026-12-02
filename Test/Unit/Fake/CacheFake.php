@@ -15,10 +15,14 @@ use Magento\Framework\App\CacheInterface;
  * The platform's application cache in memory: keeps each entry with its tags and lifetime, counts what was asked,
  * and throws the failure it is given on every read and write
  *
- * A key it does not hold reads as false, as the platform's cache answers.
+ * A key it does not hold reads as false, as the platform's cache answers. An identifier the platform's cache refuses
+ * (anything but letters, digits and underscores) is refused here too, on every read and write, before anything else:
+ * a test that goes through it proves its keys are ones the platform accepts.
  */
 class CacheFake implements CacheInterface
 {
+    private const IDENTIFIER = '/^[a-zA-Z0-9_]+\z/';
+
     /**
      * @var array<string, array{data: string, tags: list<string>, lifetime: int|null}>
      */
@@ -55,6 +59,7 @@ class CacheFake implements CacheInterface
     public function load($identifier)
     {
         ++$this->loads;
+        $this->refuseInvalid((string) $identifier);
         if ($this->failure !== null) {
             throw $this->failure;
         }
@@ -73,6 +78,7 @@ class CacheFake implements CacheInterface
     public function save($data, $identifier, $tags = [], $lifeTime = null)
     {
         ++$this->saves;
+        $this->refuseInvalid((string) $identifier);
         if ($this->failure !== null) {
             throw $this->failure;
         }
@@ -83,6 +89,20 @@ class CacheFake implements CacheInterface
         ];
 
         return true;
+    }
+
+    /**
+     * Refuse an identifier the platform's cache refuses; the platform throws an \Exception too
+     *
+     * @param string $identifier
+     * @return void
+     * @throws \InvalidArgumentException
+     */
+    private function refuseInvalid(string $identifier): void
+    {
+        if (preg_match(self::IDENTIFIER, $identifier) !== 1) {
+            throw new \InvalidArgumentException('The cache refuses the identifier "' . $identifier . '".');
+        }
     }
 
     /**
